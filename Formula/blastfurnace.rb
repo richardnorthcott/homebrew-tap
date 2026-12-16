@@ -6,6 +6,12 @@ class Blastfurnace < Formula
   license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later"]
   head "https://github.com/richardnorthcott/blastfurnace.git", branch: "main"
 
+  bottle do
+    root_url "https://github.com/richardnorthcott/homebrew-tap/releases/download/blastfurnace-0.5.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "7d2c5e0711531a96e684ef6a4a853962b7fa943165d77c23f4e9e4fadd7c05a1"
+    sha256 cellar: :any,                 x86_64_linux: "cf7fd3f1a0e7d43ba2f0a5a9384e7572bb7f07fd830c2485b91b9f9aca1f0193"
+  end
+
   depends_on "rust" => :build
 
   on_linux do
