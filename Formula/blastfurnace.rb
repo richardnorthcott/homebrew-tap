@@ -1,16 +1,10 @@
 class Blastfurnace < Formula
   desc "Open protocol and server for team posts, tasks and agents"
   homepage "https://github.com/richardnorthcott/blastfurnace"
-  url "https://github.com/richardnorthcott/blastfurnace/archive/refs/tags/v0.5.0.tar.gz"
-  sha256 "5dbadd67d7576ee056398b0c894d62fbb6bcadcaa8317e476168985fa58f23d0"
+  url "https://github.com/richardnorthcott/blastfurnace/archive/refs/tags/v0.9.1.tar.gz"
+  sha256 "7ffb65e4bcb63444d85f367061495dff49b415abf5060cd7633c53370a20930a"
   license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later"]
   head "https://github.com/richardnorthcott/blastfurnace.git", branch: "main"
-
-  bottle do
-    root_url "https://github.com/richardnorthcott/homebrew-tap/releases/download/blastfurnace-0.5.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "7d2c5e0711531a96e684ef6a4a853962b7fa943165d77c23f4e9e4fadd7c05a1"
-    sha256 cellar: :any,                 x86_64_linux: "cf7fd3f1a0e7d43ba2f0a5a9384e7572bb7f07fd830c2485b91b9f9aca1f0193"
-  end
 
   depends_on "rust" => :build
 
@@ -19,9 +13,18 @@ class Blastfurnace < Formula
     depends_on "openssl@3"
   end
 
+  resource "web" do
+    url "https://github.com/richardnorthcott/blastfurnace/releases/download/v0.9.1/blastfurnace-web-v0.9.1.wasm"
+    sha256 "d3f2f9ec8f239bd3e497dd31a15e05d33142cbc47a17cdce92478ae15ef16611"
+  end
+
   def install
     system "cargo", "install", *std_cargo_args(path: "crates/blastfurnace-server")
     system "cargo", "install", *std_cargo_args(path: "crates/blastfurnace-cli")
+    # The web client's WebAssembly, which the server serves at /web.
+    if resources.any? { |r| r.name == "web" }
+      resource("web").stage { (pkgshare/"web").install Dir["*.wasm"].first => "blastfurnace.wasm" }
+    end
   end
 
   def caveats
@@ -30,9 +33,25 @@ class Blastfurnace < Formula
         #{var}/blastfurnace
       Back up db.key somewhere separate: without it the data can't be read.
 
-      The service listens on 127.0.0.1:8640. Register the first account,
-      which becomes the server admin:
-        BLASTFURNACE_PASSWORD='a long passphrase' blastfurnace register server=http://127.0.0.1:8640 handle=me name="Me"
+      A new server has no admin, and nobody becomes one by registering
+      first. Until you finish setup it listens on 127.0.0.1:8640 only
+      (Tailscale and the network wait) and refuses every registration.
+      After `brew services start blastfurnace`, finish setup one of two ways:
+
+      1. With the setup token the server wrote (single use, 24 hours; a
+         restart or `blastfurnace-server --data #{var}/blastfurnace setup-token`
+         makes a new one):
+           BLASTFURNACE_PASSWORD='a long passphrase' blastfurnace register \
+             server=http://127.0.0.1:8640 handle=me name="Me" \
+             setup_token="$(cat #{var}/blastfurnace/setup-token)"
+         In Smithy, paste the token where it asks for an invite.
+
+      2. Or make the admin directly on this Mac:
+           BLASTFURNACE_PASSWORD='a long passphrase' blastfurnace-server \
+             --data #{var}/blastfurnace admin create --handle me --name "Me"
+
+      The token is also in the log: #{var}/log/blastfurnace.log
+      Tailscale and other listeners start by themselves once setup is done.
     EOS
   end
 
@@ -54,6 +73,10 @@ class Blastfurnace < Formula
       sleep 3
       output = shell_output("curl -s http://127.0.0.1:#{port}/.well-known/blastfurnace")
       assert_match "\"protocol\":\"blastfurnace\"", output
+      # A fresh server waits for setup, with its token in an owner-only file.
+      assert_match "\"needed\":true", output
+      assert_path_exists testpath/"data/setup-token"
+      assert_equal "600", format("%o", File.stat(testpath/"data/setup-token").mode & 0777)
     ensure
       Process.kill("TERM", pid)
       Process.wait(pid)
